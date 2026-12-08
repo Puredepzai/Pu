@@ -1,0 +1,40 @@
+name: Build PureAFK v2 (.deb)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Unzip Source
+        run: unzip -o PureAFK_V2_FullSource.zip
+
+      - name: Install Theos
+        run: |
+          brew install ldid dpkg xz zstd
+          git clone --recursive https://github.com/theos/theos.git $HOME/theos
+          echo "THEOS=$HOME/theos" >> $GITHUB_ENV
+
+      - name: Build Rootful (.deb)
+        run: |
+          make clean package FINALPACKAGE=1
+          mkdir -p dist/rootful
+          cp packages/*.deb dist/rootful/
+
+      - name: Build Rootless (.deb)
+        run: |
+          make clean package THEOS_PACKAGE_SCHEME=rootless FINALPACKAGE=1
+          mkdir -p dist/rootless
+          cp packages/*.deb dist/rootless/
+
+      - name: Upload .deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: PureAFK-V2-DEB
+          path: dist/
