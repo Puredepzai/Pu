@@ -1,0 +1,115 @@
+name: Build Pure Edit Pro IPA (FULL Unsigned iOS)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-ipa:
+    runs-on: macos-14
+    steps:
+      - name: Download & Extract PureEdit-iOS-Pro-v2.0.zip (FULL 140MB)
+        run: |
+          python3 - << 'EOF'
+          import urllib.request, urllib.error, re, html, zipfile, sys
+
+          UA = "Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)"
+          page_url = "https://buzzheavier.com/okk3ujflrvia"
+
+          req = urllib.request.Request(page_url, headers={"User-Agent": UA})
+          page_html = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", errors="ignore")
+
+          tokens = re.findall(r'hx-get="(/okk3ujflrvia/download\?[^"]+)"', page_html)
+          if not tokens:
+              print("ERROR: Could not find Buzzheavier download token!")
+              sys.exit(1)
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          opener = urllib.request.build_opener(NoRedirect)
+          direct_url = None
+          for ep in tokens:
+              dl_url = "https://buzzheavier.com" + html.unescape(ep)
+              r2 = urllib.request.Request(dl_url, headers={
+                  "User-Agent": UA,
+                  "HX-Request": "true",
+                  "HX-Current-URL": page_url,
+                  "Referer": page_url,
+              })
+              try:
+                  resp = opener.open(r2, timeout=30)
+                  redir = resp.headers.get("HX-Redirect") or resp.headers.get("Location")
+              except urllib.error.HTTPError as e:
+                  redir = e.headers.get("HX-Redirect") or e.headers.get("Location")
+              if redir and redir != page_url:
+                  direct_url = redir
+                  break
+
+          if not direct_url:
+              print("ERROR: Could not resolve direct CDN URL!")
+              sys.exit(1)
+
+          print("Downloading FULL source from Buzzheavier CDN...")
+          r3 = urllib.request.Request(direct_url, headers={"User-Agent": UA})
+          with urllib.request.urlopen(r3, timeout=180) as resp, open("src.zip", "wb") as f:
+              total = 0
+              while True:
+                  chunk = resp.read(1024 * 1024)
+                  if not chunk:
+                      break
+                  f.write(chunk)
+                  total += len(chunk)
+          print(f"Downloaded src.zip: {total / (1024*1024):.2f} MB")
+
+          if not zipfile.is_zipfile("src.zip"):
+              print("ERROR: Downloaded file is not a valid ZIP!")
+              sys.exit(1)
+
+          with zipfile.ZipFile("src.zip", "r") as zf:
+              zf.extractall(".")
+          print("Extracted PureEdit-iOS successfully!")
+          EOF
+
+      - name: Validate Info.plist XML
+        run: plutil -lint PureEdit-iOS/PureEdit/Info.plist
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate PureEdit.xcodeproj
+        working-directory: PureEdit-iOS
+        run: xcodegen generate
+
+      - name: Build Unsigned ARM64 iOS App (FULL)
+        working-directory: PureEdit-iOS
+        run: |
+          xcodebuild \
+            -project PureEdit.xcodeproj \
+            -scheme PureEdit \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            build
+
+      - name: Package PureEdit-Pro-v2.0-Unsigned.ipa
+        working-directory: PureEdit-iOS
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/*.app Payload/
+          zip -r -9 ../PureEdit-Pro-v2.0-Unsigned.ipa Payload
+          ls -lh ../PureEdit-Pro-v2.0-Unsigned.ipa
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PureEdit-Pro-v2.0-Unsigned-IPA
+          path: PureEdit-Pro-v2.0-Unsigned.ipa
+          retention-days: 30
