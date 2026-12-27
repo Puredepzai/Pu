@@ -5,7 +5,7 @@ on:
     branches: [ main, master ]
 jobs:
   build-ipa:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - name: Download Full Source
         run: |
