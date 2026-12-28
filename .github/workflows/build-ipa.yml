@@ -9,7 +9,7 @@ on:
 
 jobs:
   build-ipa:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     steps:
       - name: Download & Extract PureEdit v4.1 Source
         run: |
@@ -27,8 +27,21 @@ jobs:
           plutil -lint PureEdit/Info.plist
           test ! -d PureEdit/Resources
 
+      - name: Cache Homebrew & XcodeGen
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/Homebrew
+            /usr/local/bin/xcodegen
+          key: ${{ runner.os }}-brew-xcodegen-${{ hashFiles('**/project.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-brew-xcodegen-
+
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: |
+          if ! command -v xcodegen &> /dev/null; then
+            brew install xcodegen
+          fi
 
       - name: Generate PureEdit.xcodeproj
         run: |
@@ -63,7 +76,7 @@ jobs:
           plutil -convert binary1 "$BUNDLE_APP/Info.plist"
           plutil -lint "$BUNDLE_APP/Info.plist"
           chmod +x "$BUNDLE_APP/PureEdit"
-          codesign --force --deep --sign - "$BUNDLE_APP"
+          codesign --force --sign - "$BUNDLE_APP"
           zip -r -y -9 PureEdit-v4.1-AlightMotionSmooth.ipa Payload
           ls -lh PureEdit-v4.1-AlightMotionSmooth.ipa
 
