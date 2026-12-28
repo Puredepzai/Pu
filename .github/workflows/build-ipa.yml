@@ -1,4 +1,4 @@
-name: Build PureEdit v3.2 IPA
+name: Build PureEdit v4.0 IPA
 
 on:
   workflow_dispatch:
@@ -11,12 +11,12 @@ jobs:
   build-ipa:
     runs-on: macos-15-intel
     steps:
-      - name: Download & Extract PureEdit v3.2 Source
+      - name: Download & Extract PureEdit v4.0 Source
         run: |
-          rm -rf src PureEdit-iOS PureEdit-v3.2.zip
-          curl -fSL "https://drive.usercontent.google.com/download?id=1FxFRPD2Fa35UcHtEixq9hE8zOsKPF-X9&export=download&confirm=t" -o PureEdit-v3.2.zip
-          ls -lh PureEdit-v3.2.zip
-          unzip -q PureEdit-v3.2.zip -d src
+          rm -rf src PureEdit-iOS PureEdit-v4.0.zip
+          curl -fSL "https://drive.usercontent.google.com/download?id=1WCpRipi7-8EA-BrqymAJzr5sFCTJ8NmZ&export=download&confirm=t" -o PureEdit-v4.0.zip
+          ls -lh PureEdit-v4.0.zip
+          unzip -q PureEdit-v4.0.zip -d src
           APP_SRC=$(find src -maxdepth 3 -name "project.yml" | head -n 1 | xargs dirname)
           echo "APP_SRC=$APP_SRC" >> "$GITHUB_ENV"
           echo "Detected source dir: $APP_SRC"
@@ -53,7 +53,7 @@ jobs:
       - name: Normalize Info.plist, Sign & Package IPA
         run: |
           cd "$APP_SRC"
-          rm -rf Payload PureEdit-v3.2-AbsentMotionUI.ipa
+          rm -rf Payload PureEdit-v4.0-AlightAbsent.ipa
           mkdir -p Payload
           APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
           test -n "$APP_PATH"
@@ -64,12 +64,12 @@ jobs:
           plutil -lint "$BUNDLE_APP/Info.plist"
           chmod +x "$BUNDLE_APP/PureEdit"
           codesign --force --deep --sign - "$BUNDLE_APP"
-          zip -r -y -9 PureEdit-v3.2-AbsentMotionUI.ipa Payload
-          ls -lh PureEdit-v3.2-AbsentMotionUI.ipa
+          zip -r -y -9 PureEdit-v4.0-AlightAbsent.ipa Payload
+          ls -lh PureEdit-v4.0-AlightAbsent.ipa
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PureEdit-v3.2-AbsentMotionUI-IPA
-          path: ${{ env.APP_SRC }}/PureEdit-v3.2-AbsentMotionUI.ipa
+          name: PureEdit-v4.0-AlightAbsent-IPA
+          path: ${{ env.APP_SRC }}/PureEdit-v4.0-AlightAbsent.ipa
           retention-days: 30
