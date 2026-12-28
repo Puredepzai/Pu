@@ -10,27 +10,40 @@ jobs:
       - name: Download Full Source
         run: |
           curl -fSL "https://drive.usercontent.google.com/download?id=1ANcsTxRDtjJyfgtNqQVv4LgZysz6QVy5&export=download&confirm=t" -o src.zip
-          ls -lh src.zip
           unzip -q src.zip
-          ls -la PureEdit-iOS
-      - name: Check Info.plist
-        run: plutil -lint PureEdit-iOS/PureEdit/Info.plist
+      - name: Patch Info.plist & project.yml
+        working-directory: PureEdit-iOS
+        run: |
+          sed -i '' '/YOUR_GOOGLE_IOS_CLIENT_ID/d' PureEdit/Info.plist
+          python3 -c '
+          p = "project.yml"
+          t = open(p).read()
+          t = t.replace("INFOPLIST_KEY_CFBundleDisplayName: Pure Edit", "GENERATE_INFOPLIST_FILE: \"NO\"\n        INFOPLIST_FILE: PureEdit/Info.plist")
+          open(p, "w").write(t)
+          '
+          plutil -lint PureEdit/Info.plist
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate Project
         working-directory: PureEdit-iOS
         run: xcodegen generate
-      - name: Build IPA
+      - name: Build, Convert Plist & Package IPA
         working-directory: PureEdit-iOS
         run: |
-          xcodebuild -project PureEdit.xcodeproj -scheme PureEdit -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" AD_HOC_CODE_SIGNING_ALLOWED=YES build
+          xcodebuild -project PureEdit.xcodeproj -scheme PureEdit -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          APP="build/Build/Products/Release-iphoneos/PureEdit.app"
+          plutil -convert binary1 "$APP/Info.plist"
+          plutil -lint "$APP/Info.plist"
+          plutil -p "$APP/Info.plist" | head -n 40
+          chmod +x "$APP/PureEdit"
+          codesign --force --deep --sign - "$APP"
           mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/*.app Payload/
-          zip -r -9 ../PureEdit-Pro-v2.0-Unsigned.ipa Payload
-          ls -lh ../PureEdit-Pro-v2.0-Unsigned.ipa
+          cp -R "$APP" Payload/
+          zip -r -y -9 ../PureEdit-Pro-v2.1-Fixed.ipa Payload
+          ls -lh ../PureEdit-Pro-v2.1-Fixed.ipa
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: PureEdit-Pro-v2.0-Unsigned-IPA
-          path: PureEdit-Pro-v2.0-Unsigned.ipa
+          name: PureEdit-Pro-v2.1-Fixed-IPA
+          path: PureEdit-Pro-v2.1-Fixed.ipa
           retention-days: 30
