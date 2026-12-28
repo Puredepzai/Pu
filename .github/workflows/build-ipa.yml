@@ -9,12 +9,7 @@ jobs:
     steps:
       - name: Download Full Source
         run: |
-          UA="Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)"
-          EP=$(curl -fsSL -A "$UA" "https://buzzheavier.com/okk3ujflrvia" | grep -oE '/okk3ujflrvia/download\?[^"]+' | head -n1 | sed 's/&amp;/\&/g')
-          echo "Endpoint: $EP"
-          URL=$(curl -sS -D - -o /dev/null -A "$UA" -H "HX-Request: true" -H "HX-Current-URL: https://buzzheavier.com/okk3ujflrvia" -H "Referer: https://buzzheavier.com/okk3ujflrvia" "https://buzzheavier.com${EP}" | grep -i '^hx-redirect:' | cut -d' ' -f2- | tr -d '\r\n')
-          echo "Direct URL ok"
-          curl -fSL -A "$UA" "$URL" -o src.zip
+          curl -fSL "https://drive.usercontent.google.com/download?id=1ANcsTxRDtjJyfgtNqQVv4LgZysz6QVy5&export=download&confirm=t" -o src.zip
           ls -lh src.zip
           unzip -q src.zip
           ls -la PureEdit-iOS
