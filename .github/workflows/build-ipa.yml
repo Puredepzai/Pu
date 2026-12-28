@@ -1,49 +1,71 @@
-name: Build Pure Edit IPA
+name: Build PureEdit v3.1 IPA (AbsentMotion UI)
+
 on:
   workflow_dispatch:
-  push:
-    branches: [ main, master ]
+
 jobs:
   build-ipa:
     runs-on: macos-15-intel
     steps:
-      - name: Download Full Source
+      - name: Download & Extract PureEdit v3.1 Source
         run: |
-          curl -fSL "https://drive.usercontent.google.com/download?id=1ANcsTxRDtjJyfgtNqQVv4LgZysz6QVy5&export=download&confirm=t" -o src.zip
-          unzip -q src.zip
-      - name: Patch Info.plist & project.yml
-        working-directory: PureEdit-iOS
+          rm -rf src PureEdit-iOS PureEdit-v3.1.zip
+          curl -fSL "https://drive.usercontent.google.com/download?id=1jnQn7Nvmk3xk9XKo3ISZAQfMRZRySw68&export=download&confirm=t" -o PureEdit-v3.1.zip
+          ls -lh PureEdit-v3.1.zip
+          unzip -q PureEdit-v3.1.zip -d src
+          APP_SRC=$(find src -maxdepth 3 -name "project.yml" | head -n 1 | xargs dirname)
+          echo "APP_SRC=$APP_SRC" >> "$GITHUB_ENV"
+          echo "Detected source dir: $APP_SRC"
+
+      - name: Validate Info.plist & Flat Bundle Layout
         run: |
-          sed -i '' '/YOUR_GOOGLE_IOS_CLIENT_ID/d' PureEdit/Info.plist
-          python3 -c '
-          p = "project.yml"
-          t = open(p).read()
-          t = t.replace("INFOPLIST_KEY_CFBundleDisplayName: Pure Edit", "GENERATE_INFOPLIST_FILE: \"NO\"\n        INFOPLIST_FILE: PureEdit/Info.plist")
-          open(p, "w").write(t)
-          '
+          cd "$APP_SRC"
           plutil -lint PureEdit/Info.plist
+          test ! -d PureEdit/Resources
+
       - name: Install XcodeGen
         run: brew install xcodegen
-      - name: Generate Project
-        working-directory: PureEdit-iOS
-        run: xcodegen generate
-      - name: Build, Convert Plist & Package IPA
-        working-directory: PureEdit-iOS
+
+      - name: Generate PureEdit.xcodeproj
         run: |
-          xcodebuild -project PureEdit.xcodeproj -scheme PureEdit -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
-          APP="build/Build/Products/Release-iphoneos/PureEdit.app"
-          plutil -convert binary1 "$APP/Info.plist"
-          plutil -lint "$APP/Info.plist"
-          plutil -p "$APP/Info.plist" | head -n 40
-          chmod +x "$APP/PureEdit"
-          codesign --force --deep --sign - "$APP"
+          cd "$APP_SRC"
+          xcodegen generate
+
+      - name: Build Unsigned ARM64 iOS App
+        run: |
+          cd "$APP_SRC"
+          xcodebuild \
+            -project PureEdit.xcodeproj \
+            -scheme PureEdit \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Normalize Info.plist, Sign & Package IPA
+        run: |
+          cd "$APP_SRC"
+          rm -rf Payload PureEdit-v3.1-AbsentMotionUI.ipa
           mkdir -p Payload
-          cp -R "$APP" Payload/
-          zip -r -y -9 ../PureEdit-Pro-v2.1-Fixed.ipa Payload
-          ls -lh ../PureEdit-Pro-v2.1-Fixed.ipa
-      - name: Upload IPA
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          test -n "$APP_PATH"
+          cp -R "$APP_PATH" Payload/
+          BUNDLE_APP="Payload/$(basename "$APP_PATH")"
+          test ! -d "$BUNDLE_APP/Resources"
+          plutil -convert binary1 "$BUNDLE_APP/Info.plist"
+          plutil -lint "$BUNDLE_APP/Info.plist"
+          chmod +x "$BUNDLE_APP/PureEdit"
+          codesign --force --deep --sign - "$BUNDLE_APP"
+          zip -r -y -9 PureEdit-v3.1-AbsentMotionUI.ipa Payload
+          ls -lh PureEdit-v3.1-AbsentMotionUI.ipa
+
+      - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PureEdit-Pro-v2.1-Fixed-IPA
-          path: PureEdit-Pro-v2.1-Fixed.ipa
+          name: PureEdit-v3.1-AbsentMotionUI-IPA
+          path: ${{ env.APP_SRC }}/PureEdit-v3.1-AbsentMotionUI.ipa
           retention-days: 30
