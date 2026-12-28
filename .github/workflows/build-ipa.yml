@@ -1,7 +1,11 @@
-name: Build PureEdit v3.1 IPA (AbsentMotion UI)
+name: Build PureEdit v3.1 IPA
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
 
 jobs:
   build-ipa:
