@@ -18,7 +18,7 @@ jobs:
       - name: Clone AbsentMotion Source from GitHub
         run: |
           rm -rf src
-          git clone --depth 1 --branch main https://github.com/Comett1225/AbsentMotion.git src/AbsentMotion-main
+          git clone --depth 1 --recurse-submodules --shallow-submodules --branch main https://github.com/Comett1225/AbsentMotion.git src/AbsentMotion-main
           APP_SRC="src/AbsentMotion-main"
           echo "APP_SRC=$APP_SRC" >> "$GITHUB_ENV"
           echo "Detected source dir: $APP_SRC"
