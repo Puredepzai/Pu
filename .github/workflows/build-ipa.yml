@@ -15,60 +15,11 @@ jobs:
       - name: Checkout Patch Zip
         uses: actions/checkout@v4
 
-      - name: Download & Extract AbsentMotion Source from Buzzheavier
+      - name: Clone AbsentMotion Source from GitHub
         run: |
-          rm -rf src AbsentMotion-main.zip
-          python3 - << 'EOF'
-          import re, urllib.request, http.cookiejar
-
-          page_url = "https://buzzheavier.com/r4cmkjawhu0d"
-          ua = "Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)"
-          cj = http.cookiejar.CookieJar()
-          opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
-
-          req1 = urllib.request.Request(page_url, headers={"User-Agent": ua})
-          html = opener.open(req1, timeout=30).read().decode("utf-8", "replace")
-          m = re.search(r'hx-get="(/r4cmkjawhu0d/download\?t=[^"]+)"', html)
-          if not m:
-              raise SystemExit("Không tìm thấy download token trên Buzzheavier")
-          dl_path = m.group(1).replace("&amp;", "&")
-
-          class NoRedirect(urllib.request.HTTPRedirectHandler):
-              def redirect_request(self, req, fp, code, msg, headers, newurl):
-                  return None
-
-          opener2 = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj), NoRedirect())
-          req2 = urllib.request.Request(
-              "https://buzzheavier.com" + dl_path,
-              headers={
-                  "User-Agent": ua,
-                  "HX-Request": "true",
-                  "HX-Current-URL": page_url,
-                  "Referer": page_url,
-              },
-          )
-          try:
-              resp = opener2.open(req2, timeout=30)
-              hdrs = resp.headers
-          except urllib.error.HTTPError as e:
-              hdrs = e.headers
-
-          direct = hdrs.get("hx-redirect") or hdrs.get("location")
-          if not direct:
-              raise SystemExit("Không lấy được link tải trực tiếp từ Buzzheavier")
-          print("Downloading from:", direct)
-
-          req3 = urllib.request.Request(direct, headers={"User-Agent": ua})
-          with opener.open(req3, timeout=300) as r, open("AbsentMotion-main.zip", "wb") as f:
-              while True:
-                  chunk = r.read(1024 * 1024)
-                  if not chunk:
-                      break
-                  f.write(chunk)
-          EOF
-          ls -lh AbsentMotion-main.zip
-          unzip -q AbsentMotion-main.zip -d src
-          APP_SRC=$(find src -maxdepth 3 -path "*/ios/build.sh" | head -n 1 | xargs dirname | xargs dirname)
+          rm -rf src
+          git clone --depth 1 --branch main https://github.com/Comett1225/AbsentMotion.git src/AbsentMotion-main
+          APP_SRC="src/AbsentMotion-main"
           echo "APP_SRC=$APP_SRC" >> "$GITHUB_ENV"
           echo "Detected source dir: $APP_SRC"
 
