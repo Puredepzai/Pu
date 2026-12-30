@@ -9,7 +9,7 @@ on:
 
 jobs:
   build-ipa:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 90
     steps:
       - name: Checkout Patch Zip
@@ -40,12 +40,12 @@ jobs:
       - name: Install CMake & Ninja
         run: brew install cmake ninja
 
-      - name: Cache Skia iOS 16
+      - name: Restore Skia Cache
         id: skia-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ env.APP_SRC }}/third_party/skia/out/ios16-arm64
-          key: skia-ios16-95ee33d7ec77
+          key: skia-ios16-v2-95ee33d7ec77
 
       - name: Fetch & Build Skia for iOS 16 (first run only)
         if: steps.skia-cache.outputs.cache-hit != 'true'
@@ -96,13 +96,18 @@ jobs:
             skia_use_system_libwebp = false
             skia_use_system_zlib = false
             skia_use_system_harfbuzz = false
-            skia_use_system_freetype2 = false
             skia_use_partition_alloc = false
           '
-          ninja -C "$OUT" -j4 \
-            libskia.a libskshaper.a libskparagraph.a libskunicode_icu.a libskunicode_core.a \
-            pathops libskcms.a libharfbuzz.a libicu.a libpng.a libjpeg.a libwebp.a \
-            libwuffs.a libzlib.a libexpat.a libfreetype2.a
+          ninja -C "$OUT" -j"$(sysctl -n hw.ncpu)" \
+            skia pathops skparagraph skshaper skunicode_core skunicode_icu
+          xcrun libtool -static -o "$OUT/libpathops.a" "$OUT"/obj/src/pathops/*.o
+
+      - name: Save Skia Cache
+        if: always() && steps.skia-cache.outputs.cache-hit != 'true' && hashFiles(format('{0}/third_party/skia/out/ios16-arm64/libskia.a', env.APP_SRC)) != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.APP_SRC }}/third_party/skia/out/ios16-arm64
+          key: skia-ios16-v2-95ee33d7ec77
 
       - name: Build Unsigned ARM64 iOS App
         env:
