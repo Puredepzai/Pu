@@ -1,4 +1,4 @@
-name: Build PureEdit v4.1 IPA
+name: Build AbsentMotion iOS 16 IPA
 
 on:
   workflow_dispatch:
@@ -9,80 +9,163 @@ on:
 
 jobs:
   build-ipa:
-    runs-on: macos-15
+    runs-on: macos-15-intel
+    timeout-minutes: 90
     steps:
-      - name: Download & Extract PureEdit v4.1 Source
+      - name: Checkout Patch Zip
+        uses: actions/checkout@v4
+
+      - name: Download & Extract AbsentMotion Source from Buzzheavier
         run: |
-          rm -rf src PureEdit-iOS PureEdit-v4.1.zip
-          curl -fSL "https://drive.usercontent.google.com/download?id=143Oey-hZFxq3TvZNkRWzfuW_djkFHEnV&export=download&confirm=t" -o PureEdit-v4.1.zip
-          ls -lh PureEdit-v4.1.zip
-          unzip -q PureEdit-v4.1.zip -d src
-          APP_SRC=$(find src -maxdepth 3 -name "project.yml" | head -n 1 | xargs dirname)
+          rm -rf src AbsentMotion-main.zip
+          python3 - << 'EOF'
+          import re, urllib.request, http.cookiejar
+
+          page_url = "https://buzzheavier.com/r4cmkjawhu0d"
+          ua = "Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)"
+          cj = http.cookiejar.CookieJar()
+          opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+
+          req1 = urllib.request.Request(page_url, headers={"User-Agent": ua})
+          html = opener.open(req1, timeout=30).read().decode("utf-8", "replace")
+          m = re.search(r'hx-get="(/r4cmkjawhu0d/download\?t=[^"]+)"', html)
+          if not m:
+              raise SystemExit("Không tìm thấy download token trên Buzzheavier")
+          dl_path = m.group(1).replace("&amp;", "&")
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          opener2 = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj), NoRedirect())
+          req2 = urllib.request.Request(
+              "https://buzzheavier.com" + dl_path,
+              headers={
+                  "User-Agent": ua,
+                  "HX-Request": "true",
+                  "HX-Current-URL": page_url,
+                  "Referer": page_url,
+              },
+          )
+          try:
+              resp = opener2.open(req2, timeout=30)
+              hdrs = resp.headers
+          except urllib.error.HTTPError as e:
+              hdrs = e.headers
+
+          direct = hdrs.get("hx-redirect") or hdrs.get("location")
+          if not direct:
+              raise SystemExit("Không lấy được link tải trực tiếp từ Buzzheavier")
+          print("Downloading from:", direct)
+
+          req3 = urllib.request.Request(direct, headers={"User-Agent": ua})
+          with opener.open(req3, timeout=300) as r, open("AbsentMotion-main.zip", "wb") as f:
+              while True:
+                  chunk = r.read(1024 * 1024)
+                  if not chunk:
+                      break
+                  f.write(chunk)
+          EOF
+          ls -lh AbsentMotion-main.zip
+          unzip -q AbsentMotion-main.zip -d src
+          APP_SRC=$(find src -maxdepth 3 -path "*/ios/build.sh" | head -n 1 | xargs dirname | xargs dirname)
           echo "APP_SRC=$APP_SRC" >> "$GITHUB_ENV"
           echo "Detected source dir: $APP_SRC"
 
-      - name: Validate Info.plist & Flat Bundle Layout
+      - name: Apply iOS 16 Patch Zip
         run: |
-          cd "$APP_SRC"
-          plutil -lint PureEdit/Info.plist
-          test ! -d PureEdit/Resources
+          test -f "AbsentMotion-ios-only-ios16-fixed.zip"
+          rm -rf "$APP_SRC/ios"
+          unzip -qo AbsentMotion-ios-only-ios16-fixed.zip -d "$APP_SRC"
+          chmod +x "$APP_SRC/ios/build.sh" "$APP_SRC/ios/native/build.sh" "$APP_SRC/ios/python.sh" "$APP_SRC/ios/gradlew"
+          plutil -lint "$APP_SRC/ios/App/AbsentMotion/Info.plist"
 
-      - name: Cache Homebrew & XcodeGen
+      - name: Setup Java 21 & Build Tools
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install CMake & Ninja
+        run: brew install cmake ninja
+
+      - name: Cache Skia iOS 16
+        id: skia-cache
         uses: actions/cache@v4
         with:
-          path: |
-            ~/Library/Caches/Homebrew
-            /usr/local/bin/xcodegen
-          key: ${{ runner.os }}-brew-xcodegen-${{ hashFiles('**/project.yml') }}
-          restore-keys: |
-            ${{ runner.os }}-brew-xcodegen-
+          path: ${{ env.APP_SRC }}/third_party/skia/out/ios16-arm64
+          key: skia-ios16-95ee33d7ec77
 
-      - name: Install XcodeGen
+      - name: Fetch & Build Skia for iOS 16 (first run only)
+        if: steps.skia-cache.outputs.cache-hit != 'true'
         run: |
-          if ! command -v xcodegen &> /dev/null; then
-            brew install xcodegen
+          ROOT="$GITHUB_WORKSPACE/$APP_SRC"
+          SKIA="$ROOT/third_party/skia"
+          COMMIT=95ee33d7ec7791ab9c071675710a14fe6408ae4f
+          mkdir -p "$ROOT/third_party"
+          if [ ! -d "$SKIA/.git" ]; then
+            git init -q "$SKIA"
+            git -C "$SKIA" remote add origin https://skia.googlesource.com/skia
+            git -C "$SKIA" fetch -q --depth 1 origin "$COMMIT"
+            git -C "$SKIA" checkout -q FETCH_HEAD
           fi
-
-      - name: Generate PureEdit.xcodeproj
-        run: |
-          cd "$APP_SRC"
-          xcodegen generate
+          python3 "$ROOT/tools/skia_sync.py" "$SKIA"
+          cd "$SKIA"
+          for p in "$ROOT"/tools/skia-patches/*.patch; do
+            git apply --check "$p" 2>/dev/null && git apply "$p" || true
+          done
+          GN="$(sh "$ROOT/tools/build_gn.sh" | tail -n 1)"
+          OUT="out/ios16-arm64"
+          mkdir -p "$OUT"
+          "$GN" gen "$OUT" --args='
+            target_os = "ios"
+            target_cpu = "arm64"
+            ios_use_simulator = false
+            ios_min_target = "16.0"
+            skia_ios_use_signing = false
+            is_official_build = true
+            is_debug = false
+            skia_use_system_expat = false
+            skia_use_system_icu = false
+            skia_use_system_libjpeg_turbo = false
+            skia_use_system_libpng = false
+            skia_use_system_libwebp = false
+            skia_use_system_zlib = false
+            skia_use_system_harfbuzz = false
+            skia_use_system_freetype2 = false
+          '
+          ninja -C "$OUT" -j4 \
+            libskia.a libskshaper.a libskparagraph.a libskunicode_icu.a libskunicode_core.a \
+            pathops libskcms.a libharfbuzz.a libicu.a libpng.a libjpeg.a libwebp.a \
+            libwuffs.a libzlib.a libexpat.a libfreetype2.a
 
       - name: Build Unsigned ARM64 iOS App
+        env:
+          AM_SKIA_LIBS: ${{ github.workspace }}/${{ env.APP_SRC }}/third_party/skia/out/ios16-arm64
+          AM_UNSIGNED: "1"
         run: |
           cd "$APP_SRC"
-          xcodebuild \
-            -project PureEdit.xcodeproj \
-            -scheme PureEdit \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_IDENTITY="" \
-            build
+          sh ios/build.sh iphoneos Release
 
       - name: Normalize Info.plist, Sign & Package IPA
         run: |
           cd "$APP_SRC"
-          rm -rf Payload PureEdit-v4.1-AlightMotionSmooth.ipa
+          rm -rf Payload AbsentMotion-iOS16.ipa
           mkdir -p Payload
-          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          APP_PATH=$(find ios/build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
           test -n "$APP_PATH"
           cp -R "$APP_PATH" Payload/
           BUNDLE_APP="Payload/$(basename "$APP_PATH")"
-          test ! -d "$BUNDLE_APP/Resources"
           plutil -convert binary1 "$BUNDLE_APP/Info.plist"
           plutil -lint "$BUNDLE_APP/Info.plist"
-          chmod +x "$BUNDLE_APP/PureEdit"
-          codesign --force --sign - "$BUNDLE_APP"
-          zip -r -y -9 PureEdit-v4.1-AlightMotionSmooth.ipa Payload
-          ls -lh PureEdit-v4.1-AlightMotionSmooth.ipa
+          chmod +x "$BUNDLE_APP/AbsentMotion"
+          codesign --force --deep --sign - "$BUNDLE_APP"
+          zip -r -y -9 AbsentMotion-iOS16.ipa Payload
+          ls -lh AbsentMotion-iOS16.ipa
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PureEdit-v4.1-AlightMotionSmooth-IPA
-          path: ${{ env.APP_SRC }}/PureEdit-v4.1-AlightMotionSmooth.ipa
+          name: AbsentMotion-iOS16-IPA
+          path: ${{ env.APP_SRC }}/AbsentMotion-iOS16.ipa
           retention-days: 30
