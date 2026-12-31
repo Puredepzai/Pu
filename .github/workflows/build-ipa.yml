@@ -23,13 +23,41 @@ jobs:
           echo "APP_SRC=$APP_SRC" >> "$GITHUB_ENV"
           echo "Detected source dir: $APP_SRC"
 
-      - name: Apply iOS 16 Patch Zip
+      - name: Apply iOS 16 Patch Zip & Patch FFamp for iOS
         run: |
           test -f "AbsentMotion-ios-only-ios16-fixed.zip"
           rm -rf "$APP_SRC/ios"
           unzip -qo AbsentMotion-ios-only-ios16-fixed.zip -d "$APP_SRC"
           chmod +x "$APP_SRC/ios/build.sh" "$APP_SRC/ios/native/build.sh" "$APP_SRC/ios/python.sh" "$APP_SRC/ios/gradlew"
           plutil -lint "$APP_SRC/ios/App/AbsentMotion/Info.plist"
+          python3 - "$APP_SRC/third_party/FFamp" << 'EOF'
+          import os, re, sys
+
+          root = sys.argv[1]
+          patched = 0
+          for dirpath, _, filenames in os.walk(root):
+              for fn in filenames:
+                  if not fn.endswith((".c", ".cc", ".cpp", ".m", ".mm", ".h", ".hpp")):
+                      continue
+                  p = os.path.join(dirpath, fn)
+                  with open(p, "r", encoding="utf-8", errors="ignore") as f:
+                      txt = f.read()
+                  if "VTRegisterSupplementalVideoDecoderIfAvailable" not in txt:
+                      continue
+                  new_txt = re.sub(
+                      r'(?m)^([ \t]*)(.*VTRegisterSupplementalVideoDecoderIfAvailable\s*\([^;]*;)',
+                      r'#if TARGET_OS_OSX\n\1\2\n#endif',
+                      txt,
+                  )
+                  if new_txt != txt:
+                      if "TargetConditionals.h" not in new_txt:
+                          new_txt = "#include <TargetConditionals.h>\n" + new_txt
+                      with open(p, "w", encoding="utf-8") as f:
+                          f.write(new_txt)
+                      print("Patched FFamp:", p)
+                      patched += 1
+          print(f"Total FFamp files patched: {patched}")
+          EOF
 
       - name: Setup Java 21 & Build Tools
         uses: actions/setup-java@v4
