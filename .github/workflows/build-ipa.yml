@@ -73,7 +73,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.APP_SRC }}/third_party/skia/out/ios16-arm64
-          key: skia-ios16-v2-95ee33d7ec77
+          key: skia-ios16-v3-metal-95ee33d7ec77
 
       - name: Ensure Skia Headers Exist
         run: |
@@ -111,6 +111,11 @@ jobs:
             is_official_build = true
             is_debug = false
             is_component_build = false
+            skia_use_metal = true
+            skia_enable_ganesh = true
+            skia_enable_graphite = false
+            skia_use_gl = false
+            skia_use_dawn = false
             skia_enable_tools = false
             skia_enable_pdf = false
             skia_use_dng_sdk = false
@@ -141,7 +146,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ env.APP_SRC }}/third_party/skia/out/ios16-arm64
-          key: skia-ios16-v2-95ee33d7ec77
+          key: skia-ios16-v3-metal-95ee33d7ec77
 
       - name: Build Unsigned ARM64 iOS App
         env:
