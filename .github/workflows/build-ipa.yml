@@ -75,24 +75,30 @@ jobs:
           path: ${{ env.APP_SRC }}/third_party/skia/out/ios16-arm64
           key: skia-ios16-v2-95ee33d7ec77
 
-      - name: Fetch & Build Skia for iOS 16 (first run only)
-        if: steps.skia-cache.outputs.cache-hit != 'true'
+      - name: Ensure Skia Headers Exist
         run: |
           ROOT="$GITHUB_WORKSPACE/$APP_SRC"
           SKIA="$ROOT/third_party/skia"
           COMMIT=95ee33d7ec7791ab9c071675710a14fe6408ae4f
-          mkdir -p "$ROOT/third_party"
-          if [ ! -d "$SKIA/.git" ]; then
+          if [ ! -f "$SKIA/include/core/SkBlendMode.h" ]; then
+            mkdir -p "$SKIA"
             git init -q "$SKIA"
             git -C "$SKIA" remote add origin https://skia.googlesource.com/skia
             git -C "$SKIA" fetch -q --depth 1 origin "$COMMIT"
-            git -C "$SKIA" checkout -q FETCH_HEAD
+            git -C "$SKIA" checkout -q -f FETCH_HEAD
+            python3 "$ROOT/tools/skia_sync.py" "$SKIA"
+            cd "$SKIA"
+            for p in "$ROOT"/tools/skia-patches/*.patch; do
+              git apply --check "$p" 2>/dev/null && git apply "$p" || true
+            done
           fi
-          python3 "$ROOT/tools/skia_sync.py" "$SKIA"
+
+      - name: Build Skia Libraries for iOS 16 (first run only)
+        if: steps.skia-cache.outputs.cache-hit != 'true'
+        run: |
+          ROOT="$GITHUB_WORKSPACE/$APP_SRC"
+          SKIA="$ROOT/third_party/skia"
           cd "$SKIA"
-          for p in "$ROOT"/tools/skia-patches/*.patch; do
-            git apply --check "$p" 2>/dev/null && git apply "$p" || true
-          done
           GN="$(sh "$ROOT/tools/build_gn.sh" | tail -n 1)"
           OUT="out/ios16-arm64"
           mkdir -p "$OUT"
