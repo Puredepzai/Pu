@@ -28,9 +28,8 @@ jobs:
           test -f "AbsentMotion-ios-only-ios16-fixed.zip"
           rm -rf "$APP_SRC/ios"
           unzip -qo AbsentMotion-ios-only-ios16-fixed.zip -d "$APP_SRC"
-          chmod +x "$APP_SRC/ios/build.sh" "$APP_SRC/ios/native/build.sh" "$APP_SRC/ios/python.sh" "$APP_SRC/ios/gradlew"
+          chmod +x "$APP_SRC/ios/build.sh" "$APP_SRC/ios/native/build.sh" "$APP_SRC/ios/python.sh" "$APP_SRC/ios/gradlew" "$APP_SRC/gradlew"
           plutil -lint "$APP_SRC/ios/App/AbsentMotion/Info.plist"
-          # Bo AM_FREETYPE_FILES=1 de dung CoreText goc, khong can SkFontMgr_New_Custom_Empty()
           sed -i '' 's/ AM_FREETYPE_FILES=1//g' "$APP_SRC/ios/native/CMakeLists.txt"
           python3 - "$APP_SRC/third_party/FFamp" << 'EOF'
           import os, re, sys
@@ -160,6 +159,7 @@ jobs:
       - name: Build Unsigned ARM64 iOS App
         env:
           AM_SKIA_LIBS: ${{ github.workspace }}/${{ env.APP_SRC }}/third_party/skia/out/ios16-arm64
+          AM_GRADLE: ${{ github.workspace }}/${{ env.APP_SRC }}/gradlew
           AM_UNSIGNED: "1"
         run: |
           cd "$APP_SRC"
