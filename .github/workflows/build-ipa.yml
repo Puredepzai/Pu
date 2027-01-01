@@ -12,6 +12,7 @@ env:
   APP_SRC: src/AbsentMotion-main
   SKIA_COMMIT: 95ee33d7ec7791ab9c071675710a14fe6408ae4f
   SKIA_DIR: ${{ github.workspace }}/src/AbsentMotion-main/third_party/skia
+  AM_SKIA_LIBS: ${{ github.workspace }}/src/AbsentMotion-main/third_party/skia/out/ios-arm64-release
   HOMEBREW_NO_AUTO_UPDATE: "1"
 
 jobs:
@@ -134,8 +135,10 @@ jobs:
             am-deps-ios16-v1-
 
       - name: Build AmEngine.framework (if not cached)
+        env:
+          AM_SKIA_LIBS: ${{ env.AM_SKIA_LIBS }}
         run: |
-          if [ ! -f "$APP_SRC/ios/build/native/AmEngine.framework/AmEngine" ]; then
+          if [ ! -f "$APP_SRC/ios/build/native/iphoneos/AmEngine.framework/AmEngine" ]; then
             cd "$APP_SRC"
             ./ios/native/build.sh iphoneos
           else
@@ -145,6 +148,7 @@ jobs:
       - name: Build Unsigned ARM64 iOS App
         env:
           AM_GRADLE: ${{ github.workspace }}/${{ env.APP_SRC }}/gradlew
+          AM_SKIA_LIBS: ${{ env.AM_SKIA_LIBS }}
         run: |
           cd "$APP_SRC"
           mkdir -p ios/build/DerivedData
