@@ -23,13 +23,15 @@ jobs:
           echo "APP_SRC=$APP_SRC" >> "$GITHUB_ENV"
           echo "Detected source dir: $APP_SRC"
 
-      - name: Apply iOS 16 Patch Zip & Patch FFamp for iOS
+      - name: Apply iOS 16 Patch Zip & Patch FFamp/CMake
         run: |
           test -f "AbsentMotion-ios-only-ios16-fixed.zip"
           rm -rf "$APP_SRC/ios"
           unzip -qo AbsentMotion-ios-only-ios16-fixed.zip -d "$APP_SRC"
           chmod +x "$APP_SRC/ios/build.sh" "$APP_SRC/ios/native/build.sh" "$APP_SRC/ios/python.sh" "$APP_SRC/ios/gradlew"
           plutil -lint "$APP_SRC/ios/App/AbsentMotion/Info.plist"
+          # Bo AM_FREETYPE_FILES=1 de dung CoreText goc, khong can SkFontMgr_New_Custom_Empty()
+          sed -i '' 's/ AM_FREETYPE_FILES=1//g' "$APP_SRC/ios/native/CMakeLists.txt"
           python3 - "$APP_SRC/third_party/FFamp" << 'EOF'
           import os, re, sys
 
@@ -65,8 +67,15 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Install CMake & Ninja
-        run: brew install cmake ninja
+      - name: Install CMake & Ninja (Fast)
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          command -v cmake >/dev/null || brew install cmake
+          command -v ninja >/dev/null || brew install ninja
+          cmake --version | head -n 1
+          ninja --version
 
       - name: Restore Skia Cache
         id: skia-cache
