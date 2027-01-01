@@ -120,30 +120,59 @@ jobs:
           path: ${{ env.SKIA_DIR }}/out/ios-arm64-release
           key: skia-ios16-v3-metal-95ee33d7ec77
 
-      - name: Restore Native, Kotlin & Python Cache
-        id: cache-deps
-        uses: actions/cache@v4
+      - name: Restore AmEngine Cache
+        id: cache-engine
+        uses: actions/cache/restore@v4
         with:
-          path: |
-            ${{ env.APP_SRC }}/ios/build/native
-            ${{ env.APP_SRC }}/ios/build/python
-            ${{ env.APP_SRC }}/shared/build/bin/iosArm64/releaseFramework
-            ~/.konan
-            ~/.gradle/caches
-          key: am-deps-ios16-v1-${{ hashFiles('src/AbsentMotion-main/ios/native/CMakeLists.txt') }}
-          restore-keys: |
-            am-deps-ios16-v1-
+          path: ${{ env.APP_SRC }}/ios/build/native
+          key: am-engine-ios16-v1-${{ hashFiles('src/AbsentMotion-main/ios/native/CMakeLists.txt') }}
 
       - name: Build AmEngine.framework (if not cached)
+        if: steps.cache-engine.outputs.cache-hit != 'true'
         env:
           AM_SKIA_LIBS: ${{ env.AM_SKIA_LIBS }}
         run: |
-          if [ ! -f "$APP_SRC/ios/build/native/iphoneos/AmEngine.framework/AmEngine" ]; then
-            cd "$APP_SRC"
-            ./ios/native/build.sh iphoneos
+          cd "$APP_SRC"
+          ./ios/native/build.sh iphoneos
+
+      - name: Save AmEngine Cache
+        if: steps.cache-engine.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.APP_SRC }}/ios/build/native
+          key: am-engine-ios16-v1-${{ hashFiles('src/AbsentMotion-main/ios/native/CMakeLists.txt') }}
+
+      - name: Restore AmApp (Kotlin) & Python Cache
+        id: cache-app
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ env.APP_SRC }}/ios/build/bin/iosArm64/releaseFramework
+            ${{ env.APP_SRC }}/ios/build/python
+            ~/.konan
+            ~/.gradle/caches
+          key: am-app-ios16-v1-${{ hashFiles('src/AbsentMotion-main/version.properties', 'src/AbsentMotion-main/ios/native/CMakeLists.txt') }}
+
+      - name: Build AmApp.framework (Kotlin)
+        run: |
+          if [ ! -d "$APP_SRC/ios/build/bin/iosArm64/releaseFramework/AmApp.framework" ]; then
+            "$GITHUB_WORKSPACE/$APP_SRC/gradlew" -p "$GITHUB_WORKSPACE/$APP_SRC/ios" \
+              :linkReleaseFrameworkIosArm64 \
+              -PamNativeOut="$GITHUB_WORKSPACE/$APP_SRC/ios/build/native"
           else
-            echo "Using cached AmEngine.framework"
+            echo "Using cached AmApp.framework"
           fi
+
+      - name: Save AmApp (Kotlin) & Python Cache
+        if: steps.cache-app.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ env.APP_SRC }}/ios/build/bin/iosArm64/releaseFramework
+            ${{ env.APP_SRC }}/ios/build/python
+            ~/.konan
+            ~/.gradle/caches
+          key: am-app-ios16-v1-${{ hashFiles('src/AbsentMotion-main/version.properties', 'src/AbsentMotion-main/ios/native/CMakeLists.txt') }}
 
       - name: Build Unsigned ARM64 iOS App
         env:
