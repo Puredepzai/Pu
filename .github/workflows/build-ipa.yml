@@ -1,189 +1,178 @@
-name: Build AbsentMotion iOS 16 IPA
+name: build-ipa
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
+    branches: [ main ]
+    paths:
+      - 'AbsentMotion-ios-only-ios16-fixed.zip'
+      - '.github/workflows/build-ipa.yml'
+
+env:
+  APP_SRC: src/AbsentMotion-main
+  SKIA_COMMIT: 95ee33d7ec7791ab9c071675710a14fe6408ae4f
+  SKIA_DIR: ${{ github.workspace }}/src/AbsentMotion-main/third_party/skia
+  HOMEBREW_NO_AUTO_UPDATE: "1"
 
 jobs:
-  build-ipa:
+  build:
     runs-on: macos-15-intel
-    timeout-minutes: 90
+    timeout-minutes: 120
+
     steps:
       - name: Checkout Patch Zip
         uses: actions/checkout@v4
 
       - name: Clone AbsentMotion Source from GitHub
         run: |
-          rm -rf src
-          git clone --depth 1 --recurse-submodules --shallow-submodules --branch main https://github.com/Comett1225/AbsentMotion.git src/AbsentMotion-main
-          APP_SRC="src/AbsentMotion-main"
-          echo "APP_SRC=$APP_SRC" >> "$GITHUB_ENV"
-          echo "Detected source dir: $APP_SRC"
+          mkdir -p src
+          rm -rf "$APP_SRC"
+          git clone --depth 1 --recurse-submodules --shallow-submodules --branch main \
+            https://github.com/Comett1225/AbsentMotion.git "$APP_SRC"
 
-      - name: Apply iOS 16 Patch Zip & Patch FFamp/CMake
+      - name: Apply iOS 16 Patch Zip & Patch FFamp for iOS
         run: |
-          test -f "AbsentMotion-ios-only-ios16-fixed.zip"
-          rm -rf "$APP_SRC/ios"
-          unzip -qo AbsentMotion-ios-only-ios16-fixed.zip -d "$APP_SRC"
-          chmod +x "$APP_SRC/ios/build.sh" "$APP_SRC/ios/native/build.sh" "$APP_SRC/ios/python.sh" "$APP_SRC/ios/gradlew" "$APP_SRC/gradlew"
-          plutil -lint "$APP_SRC/ios/App/AbsentMotion/Info.plist"
+          unzip -oq AbsentMotion-ios-only-ios16-fixed.zip -d "$APP_SRC"
           sed -i '' 's/ AM_FREETYPE_FILES=1//g' "$APP_SRC/ios/native/CMakeLists.txt"
-          python3 - "$APP_SRC/third_party/FFamp" << 'EOF'
-          import os, re, sys
-
-          root = sys.argv[1]
-          patched = 0
-          for dirpath, _, filenames in os.walk(root):
-              for fn in filenames:
-                  if not fn.endswith((".c", ".cc", ".cpp", ".m", ".mm", ".h", ".hpp")):
-                      continue
-                  p = os.path.join(dirpath, fn)
-                  with open(p, "r", encoding="utf-8", errors="ignore") as f:
-                      txt = f.read()
-                  if "VTRegisterSupplementalVideoDecoderIfAvailable" not in txt:
-                      continue
-                  new_txt = re.sub(
-                      r'(?m)^([ \t]*)(.*VTRegisterSupplementalVideoDecoderIfAvailable\s*\([^;]*;)',
-                      r'#if TARGET_OS_OSX\n\1\2\n#endif',
-                      txt,
-                  )
-                  if new_txt != txt:
-                      if "TargetConditionals.h" not in new_txt:
-                          new_txt = "#include <TargetConditionals.h>\n" + new_txt
-                      with open(p, "w", encoding="utf-8") as f:
-                          f.write(new_txt)
-                      print("Patched FFamp:", p)
-                      patched += 1
-          print(f"Total FFamp files patched: {patched}")
-          EOF
+          VT="$APP_SRC/third_party/FFamp/src/mac/vt_decode.cpp"
+          if [ -f "$VT" ]; then
+            sed -i '' 's/VTRegisterSupplementalVideoDecoderIfAvailable([^;]*);/\/\/ disabled on iOS/g' "$VT"
+          fi
+          chmod +x "$APP_SRC/ios/native/build.sh" "$APP_SRC/ios/python.sh" "$APP_SRC/gradlew"
 
       - name: Setup Java 21 & Build Tools
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
+          distribution: 'temurin'
           java-version: '21'
 
-      - name: Install CMake & Ninja (Fast)
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      - name: Ensure CMake & Ninja
         run: |
-          command -v cmake >/dev/null || brew install cmake
-          command -v ninja >/dev/null || brew install ninja
+          command -v cmake >/dev/null 2>&1 || brew install cmake
+          command -v ninja >/dev/null 2>&1 || brew install ninja
           cmake --version | head -n 1
           ninja --version
 
       - name: Restore Skia Cache
-        id: skia-cache
+        id: cache-skia
         uses: actions/cache/restore@v4
         with:
-          path: ${{ env.APP_SRC }}/third_party/skia/out/ios16-arm64
+          path: ${{ env.SKIA_DIR }}/out/ios-arm64-release
           key: skia-ios16-v3-metal-95ee33d7ec77
 
       - name: Ensure Skia Headers Exist
         run: |
-          ROOT="$GITHUB_WORKSPACE/$APP_SRC"
-          SKIA="$ROOT/third_party/skia"
-          COMMIT=95ee33d7ec7791ab9c071675710a14fe6408ae4f
-          if [ ! -f "$SKIA/include/core/SkBlendMode.h" ]; then
-            mkdir -p "$SKIA"
-            git init -q "$SKIA"
-            git -C "$SKIA" remote add origin https://skia.googlesource.com/skia
-            git -C "$SKIA" fetch -q --depth 1 origin "$COMMIT"
-            git -C "$SKIA" checkout -q -f FETCH_HEAD
-            python3 "$ROOT/tools/skia_sync.py" "$SKIA"
-            cd "$SKIA"
-            for p in "$ROOT"/tools/skia-patches/*.patch; do
-              git apply --check "$p" 2>/dev/null && git apply "$p" || true
+          if [ ! -f "$SKIA_DIR/include/core/SkBlendMode.h" ]; then
+            if [ -d "$SKIA_DIR/.git" ]; then
+              git -C "$SKIA_DIR" fetch --depth 1 origin "$SKIA_COMMIT"
+              git -C "$SKIA_DIR" checkout --force "$SKIA_COMMIT"
+            else
+              mkdir -p "$SKIA_DIR"
+              git -C "$SKIA_DIR" init
+              git -C "$SKIA_DIR" remote add origin https://skia.googlesource.com/skia
+              git -C "$SKIA_DIR" fetch --depth 1 origin "$SKIA_COMMIT"
+              git -C "$SKIA_DIR" checkout --force "$SKIA_COMMIT"
+            fi
+          fi
+          if [ -f "$APP_SRC/tools/skia_sync.py" ]; then
+            python3 "$APP_SRC/tools/skia_sync.py" || true
+          fi
+          if [ -d "$APP_SRC/tools/skia-patches" ]; then
+            for p in "$APP_SRC"/tools/skia-patches/*.patch; do
+              [ -f "$p" ] && git -C "$SKIA_DIR" apply --check "$p" 2>/dev/null && git -C "$SKIA_DIR" apply "$p" || true
             done
           fi
 
-      - name: Build Skia Libraries for iOS 16 (first run only)
-        if: steps.skia-cache.outputs.cache-hit != 'true'
+      - name: Build Skia Libraries for iOS 16 (if cache miss)
+        if: steps.cache-skia.outputs.cache-hit != 'true'
         run: |
-          ROOT="$GITHUB_WORKSPACE/$APP_SRC"
-          SKIA="$ROOT/third_party/skia"
-          cd "$SKIA"
-          GN="$(sh "$ROOT/tools/build_gn.sh" | tail -n 1)"
-          OUT="out/ios16-arm64"
-          mkdir -p "$OUT"
-          "$GN" gen "$OUT" --args='
-            target_os = "ios"
-            target_cpu = "arm64"
-            ios_use_simulator = false
-            ios_min_target = "16.0"
-            skia_ios_use_signing = false
-            is_official_build = true
-            is_debug = false
-            is_component_build = false
-            skia_use_metal = true
-            skia_enable_ganesh = true
-            skia_enable_graphite = false
-            skia_use_gl = false
-            skia_use_dawn = false
-            skia_enable_tools = false
-            skia_enable_pdf = false
-            skia_use_dng_sdk = false
-            skia_use_piex = false
-            skia_use_libavif = false
-            skia_use_libjxl_decode = false
-            skia_use_perfetto = false
-            skia_enable_skottie = false
-            skia_use_icu = true
-            skia_use_harfbuzz = true
-            skia_enable_skshaper = true
-            skia_enable_skparagraph = true
-            skia_use_system_expat = false
-            skia_use_system_icu = false
-            skia_use_system_libjpeg_turbo = false
-            skia_use_system_libpng = false
-            skia_use_system_libwebp = false
-            skia_use_system_zlib = false
-            skia_use_system_harfbuzz = false
-            skia_use_partition_alloc = false
+          cd "$SKIA_DIR"
+          python3 tools/git-sync-deps
+          bin/fetch-gn || true
+          bin/gn gen out/ios-arm64-release --args='
+            target_os="ios"
+            target_cpu="arm64"
+            ios_min_target="16.0"
+            is_official_build=true
+            is_debug=false
+            skia_use_metal=true
+            skia_enable_ganesh=true
+            skia_enable_graphite=false
+            skia_use_gl=false
+            skia_use_partition_alloc=false
+            skia_use_system_libjpeg_turbo=false
+            skia_use_system_libpng=false
+            skia_use_system_libwebp=false
+            skia_use_system_zlib=false
+            skia_use_system_harfbuzz=false
+            skia_use_system_icu=false
+            skia_use_system_expat=false
+            skia_use_freetype=true
+            skia_use_system_freetype2=false
           '
-          ninja -C "$OUT" -j"$(sysctl -n hw.ncpu)" \
-            skia pathops skparagraph skshaper skunicode_core skunicode_icu
-          xcrun libtool -static -o "$OUT/libpathops.a" "$OUT"/obj/src/pathops/*.o
+          ninja -C out/ios-arm64-release skia skparagraph skshaper skunicode_core skunicode_icu
 
       - name: Save Skia Cache
-        if: always() && steps.skia-cache.outputs.cache-hit != 'true' && hashFiles(format('{0}/third_party/skia/out/ios16-arm64/libskia.a', env.APP_SRC)) != ''
+        if: steps.cache-skia.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: ${{ env.APP_SRC }}/third_party/skia/out/ios16-arm64
+          path: ${{ env.SKIA_DIR }}/out/ios-arm64-release
           key: skia-ios16-v3-metal-95ee33d7ec77
+
+      - name: Restore Native, Kotlin & Python Cache
+        id: cache-deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.APP_SRC }}/ios/build/native
+            ${{ env.APP_SRC }}/ios/build/python
+            ${{ env.APP_SRC }}/shared/build/bin/iosArm64/releaseFramework
+            ~/.konan
+            ~/.gradle/caches
+          key: am-deps-ios16-v1-${{ hashFiles('src/AbsentMotion-main/ios/native/CMakeLists.txt') }}
+          restore-keys: |
+            am-deps-ios16-v1-
+
+      - name: Build AmEngine.framework (if not cached)
+        run: |
+          if [ ! -f "$APP_SRC/ios/build/native/AmEngine.framework/AmEngine" ]; then
+            cd "$APP_SRC"
+            ./ios/native/build.sh iphoneos
+          else
+            echo "Using cached AmEngine.framework"
+          fi
 
       - name: Build Unsigned ARM64 iOS App
         env:
-          AM_SKIA_LIBS: ${{ github.workspace }}/${{ env.APP_SRC }}/third_party/skia/out/ios16-arm64
           AM_GRADLE: ${{ github.workspace }}/${{ env.APP_SRC }}/gradlew
-          AM_UNSIGNED: "1"
         run: |
           cd "$APP_SRC"
-          sh ios/build.sh iphoneos Release
+          mkdir -p ios/build/DerivedData
+          xcodebuild \
+            -project ios/App/AbsentMotion.xcodeproj \
+            -scheme AbsentMotion \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath ios/build/DerivedData \
+            AM_NATIVE_OUT="$PWD/ios/build/native" \
+            AM_TEST_MODELS= \
+            MARKETING_VERSION=6.1.1 \
+            IPHONEOS_DEPLOYMENT_TARGET=16.0 \
+            CODE_SIGNING_ALLOWED=NO \
+            build
 
-      - name: Normalize Info.plist, Sign & Package IPA
+      - name: Normalize Info.plist & Package IPA
         run: |
-          cd "$APP_SRC"
-          rm -rf Payload AbsentMotion-iOS16.ipa
+          APP_PATH="$APP_SRC/ios/build/DerivedData/Build/Products/Release-iphoneos/AbsentMotion.app"
+          /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion 16.0" "$APP_PATH/Info.plist" || true
+          rm -rf Payload AbsentMotion-6.1.1-ios16.ipa
           mkdir -p Payload
-          APP_PATH=$(find ios/build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
-          test -n "$APP_PATH"
           cp -R "$APP_PATH" Payload/
-          BUNDLE_APP="Payload/$(basename "$APP_PATH")"
-          plutil -convert binary1 "$BUNDLE_APP/Info.plist"
-          plutil -lint "$BUNDLE_APP/Info.plist"
-          chmod +x "$BUNDLE_APP/AbsentMotion"
-          codesign --force --deep --sign - "$BUNDLE_APP"
-          zip -r -y -9 AbsentMotion-iOS16.ipa Payload
-          ls -lh AbsentMotion-iOS16.ipa
+          zip -qry AbsentMotion-6.1.1-ios16.ipa Payload
+          ls -lh AbsentMotion-6.1.1-ios16.ipa
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AbsentMotion-iOS16-IPA
-          path: ${{ env.APP_SRC }}/AbsentMotion-iOS16.ipa
-          retention-days: 30
+          name: AbsentMotion-6.1.1-ios16-unsigned
+          path: AbsentMotion-6.1.1-ios16.ipa
