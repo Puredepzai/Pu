@@ -37,7 +37,7 @@ jobs:
           sed -i '' 's/ AM_FREETYPE_FILES=1//g' "$APP_SRC/ios/native/CMakeLists.txt"
           VT="$APP_SRC/third_party/FFamp/src/mac/vt_decode.cpp"
           if [ -f "$VT" ]; then
-            sed -i '' 's/VTRegisterSupplementalVideoDecoderIfAvailable([^;]*);/\/\/ disabled on iOS/g' "$VT"
+            sed -i '' 's/VTRegisterSupplementalVideoDecoderIfAvailable([^;]*);/(void)0;/g' "$VT"
           fi
           chmod +x "$APP_SRC/ios/native/build.sh" "$APP_SRC/ios/python.sh" "$APP_SRC/gradlew"
 
