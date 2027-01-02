@@ -35,6 +35,7 @@ jobs:
             sed -i '' 's/VTRegisterSupplementalVideoDecoderIfAvailable([^;]*);/(void)0;/g' "$VT"
           fi
           find "$APP_SRC/ios/App/AbsentMotion" -name '*.swift' -exec sed -i '' '/let _ = _pulse\.tick/d' {} +
+          python3 "$APP_SRC/ios/swift_names.py"
           chmod +x "$APP_SRC/ios/native/build.sh" "$APP_SRC/ios/python.sh" "$APP_SRC/gradlew"
 
       - name: Setup Java 21 & Build Tools
