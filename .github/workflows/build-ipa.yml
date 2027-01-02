@@ -168,7 +168,7 @@ jobs:
           key: am-app-ios16-v1-${{ hashFiles('src/AbsentMotion-main/version.properties', 'src/AbsentMotion-main/ios/native/CMakeLists.txt') }}
 
       - name: Build Unsigned ARM64 iOS App
-        timeout-minutes: 10
+        timeout-minutes: 20
         env:
           AM_GRADLE: ${{ github.workspace }}/${{ env.APP_SRC }}/gradlew
         run: |
@@ -184,10 +184,11 @@ jobs:
             AM_TEST_MODELS= \
             MARKETING_VERSION=6.1.1 \
             IPHONEOS_DEPLOYMENT_TARGET=16.0 \
-            SWIFT_COMPILATION_MODE=wholemodule \
+            SWIFT_COMPILATION_MODE=singlefile \
+            SWIFT_EMIT_MODULE_SEPARATELY=NO \
+            SWIFT_ENABLE_EXPLICIT_MODULES=NO \
             SWIFT_OPTIMIZATION_LEVEL=-Onone \
             COMPILER_INDEX_STORE_ENABLE=NO \
-            OTHER_SWIFT_FLAGS='$(inherited) -Xfrontend -warn-long-function-bodies=1000' \
             CODE_SIGNING_ALLOWED=NO \
             build
 
