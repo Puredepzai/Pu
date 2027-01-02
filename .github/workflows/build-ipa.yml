@@ -32,6 +32,7 @@ jobs:
           if [ -f "$VT" ]; then
             sed -i '' 's/VTRegisterSupplementalVideoDecoderIfAvailable([^;]*);/(void)0;/g' "$VT"
           fi
+          find "$APP_SRC/ios/App/AbsentMotion" -name '*.swift' -exec sed -i '' '/let _ = _pulse\.tick/d' {} +
           chmod +x "$APP_SRC/ios/native/build.sh" "$APP_SRC/ios/python.sh" "$APP_SRC/gradlew"
 
       - name: Setup Java 21 & Build Tools
@@ -165,7 +166,7 @@ jobs:
           key: am-app-ios16-v1-${{ hashFiles('src/AbsentMotion-main/version.properties', 'src/AbsentMotion-main/ios/native/CMakeLists.txt') }}
 
       - name: Build Unsigned ARM64 iOS App
-        timeout-minutes: 15
+        timeout-minutes: 10
         env:
           AM_GRADLE: ${{ github.workspace }}/${{ env.APP_SRC }}/gradlew
         run: |
