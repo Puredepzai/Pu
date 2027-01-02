@@ -1,12 +1,7 @@
-name: build-ipa
+name: Build AbsentMotion iOS 16 IPA
 
 on:
   workflow_dispatch:
-  push:
-    branches: [ main ]
-    paths:
-      - 'AbsentMotion-ios-only-ios16-fixed.zip'
-      - '.github/workflows/build-ipa.yml'
 
 env:
   APP_SRC: src/AbsentMotion-main
@@ -18,20 +13,18 @@ env:
 jobs:
   build:
     runs-on: macos-15-intel
-    timeout-minutes: 120
-
     steps:
       - name: Checkout Patch Zip
         uses: actions/checkout@v4
 
-      - name: Clone AbsentMotion Source from GitHub
+      - name: Clone Upstream AbsentMotion & Submodules
         run: |
           mkdir -p src
           rm -rf "$APP_SRC"
           git clone --depth 1 --recurse-submodules --shallow-submodules --branch main \
             https://github.com/Comett1225/AbsentMotion.git "$APP_SRC"
 
-      - name: Apply iOS 16 Patch Zip & Patch FFamp for iOS
+      - name: Apply iOS 16 Patch Zip
         run: |
           unzip -oq AbsentMotion-ios-only-ios16-fixed.zip -d "$APP_SRC"
           sed -i '' 's/ AM_FREETYPE_FILES=1//g' "$APP_SRC/ios/native/CMakeLists.txt"
@@ -44,8 +37,8 @@ jobs:
       - name: Setup Java 21 & Build Tools
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '21'
+          distribution: temurin
+          java-version: 21
 
       - name: Ensure CMake & Ninja
         run: |
@@ -55,13 +48,13 @@ jobs:
           ninja --version
 
       - name: Restore Skia Cache
-        id: cache-skia
+        id: skia-cache
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.SKIA_DIR }}/out/ios-arm64-release
           key: skia-ios16-v3-metal-95ee33d7ec77
 
-      - name: Ensure Skia Headers Exist
+      - name: Fetch Skia Source & Apply Patches
         run: |
           if [ ! -f "$SKIA_DIR/include/core/SkBlendMode.h" ]; then
             if [ -d "$SKIA_DIR/.git" ]; then
@@ -85,11 +78,10 @@ jobs:
           fi
 
       - name: Build Skia Libraries for iOS 16 (if cache miss)
-        if: steps.cache-skia.outputs.cache-hit != 'true'
+        if: steps.skia-cache.outputs.cache-hit != 'true'
         run: |
           cd "$SKIA_DIR"
           python3 tools/git-sync-deps
-          bin/fetch-gn || true
           bin/gn gen out/ios-arm64-release --args='
             target_os="ios"
             target_cpu="arm64"
@@ -97,63 +89,61 @@ jobs:
             is_official_build=true
             is_debug=false
             skia_use_metal=true
-            skia_enable_ganesh=true
-            skia_enable_graphite=false
             skia_use_gl=false
-            skia_use_partition_alloc=false
+            skia_enable_skottie=false
+            skia_enable_pdf=false
+            skia_use_system_expat=false
+            skia_use_system_harfbuzz=false
+            skia_use_system_icu=false
             skia_use_system_libjpeg_turbo=false
             skia_use_system_libpng=false
             skia_use_system_libwebp=false
             skia_use_system_zlib=false
-            skia_use_system_harfbuzz=false
-            skia_use_system_icu=false
-            skia_use_system_expat=false
-            skia_use_freetype=true
             skia_use_system_freetype2=false
           '
-          ninja -C out/ios-arm64-release skia skparagraph skshaper skunicode_core skunicode_icu
+          ninja -C out/ios-arm64-release
 
       - name: Save Skia Cache
-        if: steps.cache-skia.outputs.cache-hit != 'true'
+        if: steps.skia-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ env.SKIA_DIR }}/out/ios-arm64-release
           key: skia-ios16-v3-metal-95ee33d7ec77
 
       - name: Restore AmEngine Cache
-        id: cache-engine
+        id: engine-cache
         uses: actions/cache/restore@v4
         with:
-          path: ${{ env.APP_SRC }}/ios/build/native
+          path: src/AbsentMotion-main/ios/build/native
           key: am-engine-ios16-v1-${{ hashFiles('src/AbsentMotion-main/ios/native/CMakeLists.txt') }}
 
       - name: Build AmEngine.framework (if not cached)
-        if: steps.cache-engine.outputs.cache-hit != 'true'
-        env:
-          AM_SKIA_LIBS: ${{ env.AM_SKIA_LIBS }}
+        if: steps.engine-cache.outputs.cache-hit != 'true'
         run: |
           cd "$APP_SRC"
-          ./ios/native/build.sh iphoneos
+          if [ ! -f "ios/build/native/iphoneos/AmEngine.framework/AmEngine" ]; then
+            ./ios/native/build.sh iphoneos
+          fi
 
       - name: Save AmEngine Cache
-        if: steps.cache-engine.outputs.cache-hit != 'true'
+        if: steps.engine-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: ${{ env.APP_SRC }}/ios/build/native
+          path: src/AbsentMotion-main/ios/build/native
           key: am-engine-ios16-v1-${{ hashFiles('src/AbsentMotion-main/ios/native/CMakeLists.txt') }}
 
-      - name: Restore AmApp (Kotlin) & Python Cache
-        id: cache-app
+      - name: Restore Kotlin & Python Cache
+        id: app-cache
         uses: actions/cache/restore@v4
         with:
           path: |
-            ${{ env.APP_SRC }}/ios/build/bin/iosArm64/releaseFramework
-            ${{ env.APP_SRC }}/ios/build/python
+            src/AbsentMotion-main/ios/build/bin/iosArm64/releaseFramework
+            src/AbsentMotion-main/ios/build/python
             ~/.konan
             ~/.gradle/caches
           key: am-app-ios16-v1-${{ hashFiles('src/AbsentMotion-main/version.properties', 'src/AbsentMotion-main/ios/native/CMakeLists.txt') }}
 
-      - name: Build AmApp.framework (Kotlin)
+      - name: Build AmApp.framework (if not cached)
         run: |
           if [ ! -d "$APP_SRC/ios/build/bin/iosArm64/releaseFramework/AmApp.framework" ]; then
             "$GITHUB_WORKSPACE/$APP_SRC/gradlew" -p "$GITHUB_WORKSPACE/$APP_SRC/ios" \
@@ -163,21 +153,21 @@ jobs:
             echo "Using cached AmApp.framework"
           fi
 
-      - name: Save AmApp (Kotlin) & Python Cache
-        if: steps.cache-app.outputs.cache-hit != 'true'
+      - name: Save Kotlin & Python Cache
+        if: steps.app-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
-            ${{ env.APP_SRC }}/ios/build/bin/iosArm64/releaseFramework
-            ${{ env.APP_SRC }}/ios/build/python
+            src/AbsentMotion-main/ios/build/bin/iosArm64/releaseFramework
+            src/AbsentMotion-main/ios/build/python
             ~/.konan
             ~/.gradle/caches
           key: am-app-ios16-v1-${{ hashFiles('src/AbsentMotion-main/version.properties', 'src/AbsentMotion-main/ios/native/CMakeLists.txt') }}
 
       - name: Build Unsigned ARM64 iOS App
+        timeout-minutes: 15
         env:
           AM_GRADLE: ${{ github.workspace }}/${{ env.APP_SRC }}/gradlew
-          AM_SKIA_LIBS: ${{ env.AM_SKIA_LIBS }}
         run: |
           cd "$APP_SRC"
           mkdir -p ios/build/DerivedData
@@ -193,21 +183,23 @@ jobs:
             IPHONEOS_DEPLOYMENT_TARGET=16.0 \
             SWIFT_COMPILATION_MODE=wholemodule \
             SWIFT_OPTIMIZATION_LEVEL=-Onone \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            OTHER_SWIFT_FLAGS='$(inherited) -Xfrontend -warn-long-function-bodies=1000' \
             CODE_SIGNING_ALLOWED=NO \
             build
 
       - name: Normalize Info.plist & Package IPA
         run: |
           APP_PATH="$APP_SRC/ios/build/DerivedData/Build/Products/Release-iphoneos/AbsentMotion.app"
-          /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion 16.0" "$APP_PATH/Info.plist" || true
-          rm -rf Payload AbsentMotion-6.1.1-ios16.ipa
+          /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion 16.0" "$APP_PATH/Info.plist"
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
+          rm -f AbsentMotion-6.1.1-ios16.ipa
           zip -qry AbsentMotion-6.1.1-ios16.ipa Payload
-          ls -lh AbsentMotion-6.1.1-ios16.ipa
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
           name: AbsentMotion-6.1.1-ios16-unsigned
           path: AbsentMotion-6.1.1-ios16.ipa
+          retention-days: 7
